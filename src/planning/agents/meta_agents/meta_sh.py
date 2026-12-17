@@ -28,6 +28,7 @@ from ..utils import (
     update_params_with_processed_values,
     format_param_substitutions,
     process_finish_answer,
+    get_reference_only_params,
     validate_and_normalize_step_references,
 )
 from ..llm_utils import (
@@ -420,7 +421,7 @@ class SHMetaAgent(BaseMetaAgent):
             llm_call=self.get_llm_response,
             llm_options=llm_options,
             response_preprocessor=response_preprocessor,
-            response_parser=partial(self._parse_step_response, memory=memory),
+            response_parser=partial(self._parse_step_response, memory=memory, tools=tools),
             result_logger=partial(self._store_step_in_memory, memory=memory),
             agent_name=self.name,
             error_context="plan step",
@@ -488,6 +489,7 @@ class SHMetaAgent(BaseMetaAgent):
         self,
         response: LLMResponse,
         memory: Optional[ContextMemory] = None,
+        tools: Optional[list[dict[str, Any]]] = None,
     ) -> Step:
         """
         Parse LLM response into action name and action arguments.
@@ -499,6 +501,7 @@ class SHMetaAgent(BaseMetaAgent):
         Args:
             response: The response from the LLM (string or response object)
             memory: Current execution memory for validation
+            tools: Schemas of the available agents, used to find reference-only parameters
 
         Returns:
             Tuple of (action_name, action_args)
@@ -570,6 +573,7 @@ class SHMetaAgent(BaseMetaAgent):
                 memory=memory,
                 check_has_data=True,
                 normalize=self.normalize_step_references,
+                reference_only_params=get_reference_only_params(tools or [], action_name),
             )
             if errors:
                 raise AgentException("\n".join(errors), agent_name=self.name)

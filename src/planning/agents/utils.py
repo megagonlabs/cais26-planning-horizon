@@ -133,6 +133,7 @@ def validate_and_normalize_step_references(
     memory: Optional["ContextMemory"] = None,
     check_has_data: bool = False,
     normalize: bool = True,
+    reference_only_params: set[str] | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
     """
     Validate and normalize step references ($i) in action arguments.
@@ -144,6 +145,8 @@ def validate_and_normalize_step_references(
     4. Validates against forward references
     5. Optionally checks if referenced steps have data (for SH)
     6. Optionally normalizes single step references (e.g., "$1.something" → "$1")
+       in the parameters listed in `reference_only_params`. Text in other
+       parameters, such as a question to a worker agent, stays unchanged.
 
     Args:
         action_args: Dictionary of action arguments that may contain step references
@@ -151,6 +154,7 @@ def validate_and_normalize_step_references(
         memory: Optional context memory for validating step existence and data
         check_has_data: Whether to validate that referenced steps have data (default: False)
         normalize: Whether to normalize single step references to $<num> format (default: True)
+        reference_only_params: Parameters to normalize. None normalizes all parameters.
 
     Returns:
         Tuple of (normalized_args, errors):
@@ -207,7 +211,11 @@ def validate_and_normalize_step_references(
                             )
 
             # Normalize if requested and value contains exactly one reference
-            if normalize and len(step_refs) == 1:
+            if (
+                normalize
+                and len(step_refs) == 1
+                and (reference_only_params is None or key in reference_only_params)
+            ):
                 value_list[idx] = f"${step_refs[0]}"
 
         # Convert back to original type
@@ -217,6 +225,22 @@ def validate_and_normalize_step_references(
             normalized_args[key] = value_list
 
     return normalized_args, errors
+
+
+def get_reference_only_params(tools: list[dict[str, Any]], action_name: str) -> set[str]:
+    """Return the parameters of an action that take only a step reference such as "$1"."""
+    if action_name == "finish":
+        return {"answer"}
+    for tool in tools:
+        function = tool.get("function", tool)
+        if function.get("name") in (action_name, action_name.split(".", 1)[-1]):
+            properties = function.get("parameters", {}).get("properties", {})
+            return {
+                name
+                for name, spec in properties.items()
+                if spec.get("pattern") == r"^\$\d+$"
+            }
+    return set()
 
 
 def process_finish_answer(

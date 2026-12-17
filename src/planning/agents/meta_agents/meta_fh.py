@@ -27,6 +27,7 @@ from ..utils import (
     update_params_with_processed_values,
     format_param_substitutions,
     process_finish_answer,
+    get_reference_only_params,
     validate_and_normalize_step_references,
 )
 from ..llm_utils import (
@@ -315,7 +316,7 @@ class FHMetaAgent(BaseMetaAgent):
             llm_call=self.get_llm_response,
             llm_options=llm_options,
             response_preprocessor=default_json_response_preprocessor,
-            response_parser=partial(self._parse_plan_response, memory=memory, start_index=0),
+            response_parser=partial(self._parse_plan_response, memory=memory, tools=tools, start_index=0),
             result_logger=self._store_plan_in_history,
             max_retries=max_retries,
             agent_name=self.name,
@@ -571,7 +572,7 @@ class FHMetaAgent(BaseMetaAgent):
             llm_call=self.get_llm_response,
             llm_options=llm_options,
             response_preprocessor=default_json_response_preprocessor,
-            response_parser=partial(self._parse_plan_response, memory=memory, start_index=len(memory.step_history)),
+            response_parser=partial(self._parse_plan_response, memory=memory, tools=tools, start_index=len(memory.step_history)),
             result_logger=self._store_plan_in_history,
             max_retries=max_retries,
             agent_name=self.name,
@@ -615,6 +616,7 @@ class FHMetaAgent(BaseMetaAgent):
         response: LLMResponse,
         memory: Optional[ContextMemory] = None,
         start_index: int = 0,
+        tools: Optional[list[dict[str, Any]]] = None,
     ) -> list[Step]:
         """
         Parse LLM response into a list of planned steps.
@@ -623,6 +625,7 @@ class FHMetaAgent(BaseMetaAgent):
             response: LLM response containing the plan
             memory: Current execution memory for validation
             start_index: The starting index for step numbering (default 0)
+            tools: Schemas of the available agents, used to find reference-only parameters
 
         Returns:
             list[Step]: List of step objects with action information
@@ -686,6 +689,7 @@ class FHMetaAgent(BaseMetaAgent):
                     memory=memory,
                     check_has_data=False,
                     normalize=self.normalize_step_references,
+                    reference_only_params=get_reference_only_params(tools or [], action_name),
                 )
                 # Add step index context to error messages
                 errors.extend([f"Step {i}: {err}" for err in step_errors])
